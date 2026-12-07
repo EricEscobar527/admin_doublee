@@ -47,6 +47,9 @@ class SupportTicket(models.Model):
     device_brand = models.CharField("marca", max_length=80, blank=True)
     device_model = models.CharField("modelo", max_length=80, blank=True)
 
+    # UUID de la instalación (desde la 1.0.18): permite a la app consultar sus tickets y respuestas.
+    install_id = models.CharField("install_id", max_length=64, blank=True, db_index=True)
+
     # Todos los campos de texto recibidos, para no perder nada que la app agregue después.
     payload = models.JSONField("datos recibidos", default=dict, blank=True)
     ip_address = models.GenericIPAddressField("IP", null=True, blank=True)
@@ -72,6 +75,25 @@ class SupportTicket(models.Model):
     @property
     def folio(self):
         return f"SOP-{self.pk:06d}"
+
+
+class SupportReply(models.Model):
+    """Respuesta del equipo al usuario; la app la muestra en Soporte (GET /api/support/tickets)."""
+
+    ticket = models.ForeignKey(SupportTicket, on_delete=models.CASCADE, related_name="replies")
+    body = models.TextField("respuesta")
+    # Solo para el panel: nunca se envía a la app.
+    author = models.ForeignKey(
+        "accounts.User", on_delete=models.SET_NULL, null=True, blank=True, related_name="+", verbose_name="respondió"
+    )
+    created_at = models.DateTimeField("enviada", auto_now_add=True)
+
+    class Meta:
+        db_table = "soporte_respuestas"
+        ordering = ["created_at", "id"]
+
+    def __str__(self):
+        return f"Respuesta a {self.ticket.folio}"
 
 
 class SupportAttachment(models.Model):

@@ -108,7 +108,9 @@ class SupportTicketAPITests(TestCase):
         self.assertEqual(self.post(payload(issue=SupportTicket.Issue.ALERT_NOT_SHOWN)).status_code, 201)
 
     def test_message_and_phone_model_max_length(self):
-        self.assertEqual(self.post(payload(message="x" * 1001)).status_code, 400)
+        # Texto del usuario (1000) + "App de viajes" + diagnóstico automático caben; más de 4000 no.
+        self.assertEqual(self.post(payload(message="x" * 1000 + "\n\n--- Diagnóstico automático ---\n" + "d" * 600)).status_code, 201)
+        self.assertEqual(self.post(payload(message="x" * 4001)).status_code, 400)
         self.assertEqual(self.post(payload(phone_model="x" * 101)).status_code, 400)
 
     def test_saves_phone_model(self):

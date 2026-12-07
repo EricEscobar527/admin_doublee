@@ -76,7 +76,8 @@ class VerifyTests(TestCase):
                 self.assertTrue(body["active"])
                 self.assertEqual(body["in_trial"], trial)
                 expires = timezone.datetime.fromisoformat(body["expires_at"].replace("Z", "+00:00"))
-                self.assertAlmostEqual((expires - timezone.now()).days, days, delta=1)
+                # En prueba con renovación automática se responden 2 días de margen (TRIAL_RENEWAL_GRACE).
+                self.assertAlmostEqual((expires - timezone.now()).days, days + (2 if trial else 0), delta=1)
                 sub = Subscription.objects.get(purchase_token=f"token-{plan}")
                 self.assertEqual(sub.base_plan_id, plan)
                 self.assertEqual(sub.offer_id, "prueba-1-mes" if trial else "")
@@ -93,6 +94,17 @@ class VerifyTests(TestCase):
     def test_canceled_but_paid_keeps_access(self, get_sub):
         get_sub.return_value = google_response(state="SUBSCRIPTION_STATE_CANCELED", days=5)
         self.assertTrue(self.post().json()["active"])
+
+    @mock.patch.object(google_play, "get_subscription")
+    def test_trial_grace_only_with_auto_renew(self, get_sub):
+        # Prueba cancelada (sin renovación): sin margen, vence en la fecha real de Google.
+        get_sub.return_value = google_response(state="SUBSCRIPTION_STATE_CANCELED", days=10, trial=True)
+        body = self.post(token="trial-canceled").json()
+        self.assertTrue(body["in_trial"])
+        expires = timezone.datetime.fromisoformat(body["expires_at"].replace("Z", "+00:00"))
+        self.assertAlmostEqual((expires - timezone.now()).days, 10, delta=1)
+        # Lo guardado siempre es la fecha real.
+        self.assertAlmostEqual((Subscription.objects.get().expires_at - timezone.now()).days, 10, delta=1)
 
     @mock.patch.object(google_play, "get_subscription")
     def test_expired_is_inactive(self, get_sub):

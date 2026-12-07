@@ -138,6 +138,11 @@ button.card-header { background: #fff; color: inherit; padding: var(--bs-card-ca
 .kv-list dt { font-size: .8rem; color: #6b7280; font-weight: 500; overflow-wrap: anywhere; }
 .kv-list dd { margin: 0; overflow-wrap: anywhere; }
 .modal-fullscreen-sm-down .modal-body img { max-height: 100%; }
+
+/* Respuestas al usuario (detalle del ticket) */
+.reply { background: #eff6ff; border: 1px solid #dbeafe; border-radius: .5rem; padding: .75rem 1rem; margin-bottom: .75rem; }
+.reply-body { overflow-wrap: anywhere; }
+.reply-meta { display: flex; align-items: center; justify-content: space-between; gap: .5rem; margin-top: .4rem; font-size: .8rem; color: #6b7280; }
 .table thead th { font-size: .8rem; text-transform: uppercase; letter-spacing: .03em; color: #6b7280; font-weight: 600; }
 
 .info-grid { display: grid; grid-template-columns: max-content 1fr; gap: .4rem 1rem; margin: 0 0 1rem; }

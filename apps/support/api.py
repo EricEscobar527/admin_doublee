@@ -1,5 +1,6 @@
 import logging
 from datetime import timedelta
+from datetime import timezone as dt_timezone
 
 from django.conf import settings
 from django.db import transaction
@@ -27,10 +28,55 @@ def client_ip(request):
     return request.META.get("REMOTE_ADDR")
 
 
+def _iso_utc(value):
+    return value.astimezone(dt_timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+# Estatus que ve la app: con "resuelto" muestra "Resuelto"; con otro, "Respondido" o "En revisión".
+APP_STATUS = {
+    SupportTicket.Status.NEW: "nuevo",
+    SupportTicket.Status.IN_REVIEW: "en_proceso",
+    SupportTicket.Status.RESOLVED: "resuelto",
+}
+
+
 class SupportTicketCreateAPIView(APIView):
     authentication_classes = [AppBearerTokenAuthentication]
     permission_classes = [HasAppToken]
     parser_classes = [MultiPartParser, FormParser]
+
+    def get(self, request):
+        """Tickets de una instalación con las respuestas del equipo, para mostrarlos en la app."""
+        install_id = request.query_params.get("install_id", "").strip()
+        if not install_id:
+            return Response({"install_id": ["Este parámetro es obligatorio."]}, status=status.HTTP_400_BAD_REQUEST)
+
+        # Solo de la app dueña del token. Nunca se envían correo, notas internas ni quién respondió.
+        tickets = (
+            SupportTicket.objects.filter(application=request.auth, install_id=install_id)
+            .prefetch_related("replies")
+            .order_by("-created_at")
+        )
+        response = Response(
+            {
+                "tickets": [
+                    {
+                        "folio": ticket.folio,
+                        "status": APP_STATUS.get(ticket.status, ticket.status),
+                        "issue": ticket.issue,
+                        "created_at": _iso_utc(ticket.created_at),
+                        "message": ticket.message,
+                        "replies": [
+                            {"body": reply.body, "created_at": _iso_utc(reply.created_at)}
+                            for reply in ticket.replies.all()
+                        ],
+                    }
+                    for ticket in tickets
+                ]
+            }
+        )
+        response["Cache-Control"] = "private, no-store"
+        return response
 
     def post(self, request):
         files = [f for name in request.FILES for f in request.FILES.getlist(name)]

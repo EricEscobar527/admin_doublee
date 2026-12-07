@@ -21,12 +21,17 @@ DEVICE_FIELDS = [
 
 class SupportTicketSerializer(serializers.ModelSerializer):
     device_time = serializers.CharField(required=False, allow_blank=True, max_length=40)
-    # La app limita el texto a 1000 caracteres; se valida igual aquí.
-    message = serializers.CharField(required=False, allow_blank=True, max_length=1000)
+    # La app limita lo que escribe el usuario a 1000 caracteres, pero agrega "App de viajes" y el
+    # diagnóstico automático al mismo campo, así que aquí se deja margen.
+    message = serializers.CharField(required=False, allow_blank=True, max_length=4000)
+    # Opcional: las versiones anteriores a la 1.0.18 no lo mandan.
+    install_id = serializers.CharField(required=False, allow_blank=True, max_length=64)
 
     class Meta:
         model = SupportTicket
-        fields = ["issue", "email", "name", "phone", "phone_model", "message", "device_time", *DEVICE_FIELDS]
+        fields = [
+            "issue", "email", "name", "phone", "phone_model", "message", "device_time", "install_id", *DEVICE_FIELDS,
+        ]
         extra_kwargs = {name: {"required": False} for name in ["name", "phone", "phone_model", *DEVICE_FIELDS]}
 
     def validate_device_time(self, value):

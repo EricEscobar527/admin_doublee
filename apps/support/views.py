@@ -9,7 +9,7 @@ from django.views.decorators.http import require_POST
 from apps.accounts.decorators import admin_required
 from apps.applications.models import Application
 
-from .models import SupportAttachment, SupportTicket
+from .models import SupportAttachment, SupportReply, SupportTicket
 from .realtime import broadcast, broadcast_deleted
 
 
@@ -70,7 +70,7 @@ def ticket_list(request):
 @admin_required
 def ticket_detail(request, pk):
     ticket = get_object_or_404(
-        SupportTicket.objects.select_related("application").prefetch_related("attachments"), pk=pk
+        SupportTicket.objects.select_related("application").prefetch_related("attachments", "replies__author"), pk=pk
     )
     return render(
         request,
@@ -90,6 +90,34 @@ def ticket_update(request, pk):
     ticket.save(update_fields=["status", "admin_notes", "updated_at"])
     broadcast("ticket.updated", ticket.pk)
     return redirect("support:detail", pk=pk)
+
+
+@admin_required
+@require_POST
+def ticket_reply(request, pk):
+    """Guarda una respuesta para el usuario; la app la ve en Soporte (GET /api/support/tickets)."""
+    ticket = get_object_or_404(SupportTicket, pk=pk)
+    body = request.POST.get("body", "").strip()
+    if not body:
+        messages.error(request, "Escribe la respuesta antes de enviarla.")
+        return redirect("support:detail", pk=pk)
+    SupportReply.objects.create(ticket=ticket, body=body, author=request.user)
+    if ticket.status == SupportTicket.Status.NEW:
+        ticket.status = SupportTicket.Status.IN_REVIEW
+    ticket.save(update_fields=["status", "updated_at"])
+    broadcast("ticket.updated", ticket.pk)
+    messages.success(request, "Respuesta guardada. El usuario la verá en la app al entrar a Soporte.")
+    return redirect("support:detail", pk=pk)
+
+
+@admin_required
+@require_POST
+def reply_delete(request, pk):
+    reply = get_object_or_404(SupportReply, pk=pk)
+    ticket_id = reply.ticket_id
+    reply.delete()
+    messages.success(request, "Respuesta eliminada; la app ya no la mostrará.")
+    return redirect("support:detail", pk=ticket_id)
 
 
 @admin_required
