@@ -25,17 +25,18 @@ class VerifyRequestSerializer(serializers.Serializer):
     install_id = serializers.CharField(max_length=64, required=False, allow_blank=True)
 
 
-# Margen para apps anteriores a la 1.0.18: al terminar la prueba Google cobra y renueva, pero esas
-# versiones se bloqueaban si no volvían a verificar. Solo afecta la respuesta, no lo guardado.
-TRIAL_RENEWAL_GRACE = timedelta(days=2)
+# Margen cuando la suscripción se va a renovar sola (prueba o plan pagado, cualquier plan base):
+# Google cobra al vencer, y así la app no bloquea al usuario si no vuelve a verificar justo ese día.
+# Con la renovación cancelada se responde la fecha real. Solo afecta la respuesta, no lo guardado.
+RENEWAL_GRACE = timedelta(days=2)
 
 
 def _result(subscription):
     if not subscription.active:
         return {"active": False}
     expires = subscription.expires_at
-    if expires and subscription.in_trial and subscription.auto_renewing:
-        expires += TRIAL_RENEWAL_GRACE
+    if expires and subscription.auto_renewing:
+        expires += RENEWAL_GRACE
     return {
         "active": True,
         "in_trial": subscription.in_trial,
