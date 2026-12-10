@@ -109,6 +109,56 @@ class VerifyTests(TestCase):
                 expires = timezone.datetime.fromisoformat(body["expires_at"].replace("Z", "+00:00"))
                 self.assertAlmostEqual((expires - timezone.now()).days, days, delta=1)
 
+    def replacement_response(self, start_days_ago, expires_in_days, plan="mensual"):
+        """Respuesta real de Google (SOP 09/12) de una compra que reemplazó a otra durante la prueba."""
+        now = timezone.now()
+        return {
+            "kind": "androidpublisher#subscriptionPurchaseV2",
+            "startTime": (now - timedelta(days=start_days_ago)).strftime("%Y-%m-%dT%H:%M:%S.857Z"),
+            "subscriptionState": "SUBSCRIPTION_STATE_ACTIVE",
+            "acknowledgementState": "ACKNOWLEDGEMENT_STATE_ACKNOWLEDGED",
+            "linkedPurchaseToken": "token-anterior",
+            "latestOrderId": "GPA.3377-4072-8756-79042",
+            "lineItems": [{
+                "productId": PRODUCT,
+                "expiryTime": (now + timedelta(days=expires_in_days)).strftime("%Y-%m-%dT%H:%M:%S.619Z"),
+                "offerPhase": {"prorationPeriod": {}},
+                "offerDetails": {"basePlanId": plan},
+                "itemReplacement": {"offerId": "prueba-1-mes", "productId": PRODUCT, "basePlanId": "mensual",
+                                    "replacementMode": "WITHOUT_PRORATION"},
+                "autoRenewingPlan": {"recurringPrice": {"units": "90", "currencyCode": "MXN"}, "autoRenewEnabled": True},
+            }],
+        }
+
+    @mock.patch.object(google_play, "get_subscription")
+    def test_trial_detected_without_free_trial_phase(self, get_sub):
+        # Mensual con 7 días entre startTime y expiryTime y sin offerPhase.freeTrial: es la prueba.
+        get_sub.return_value = self.replacement_response(start_days_ago=0, expires_in_days=7)
+        self.assertTrue(self.post().json()["in_trial"])
+        self.assertTrue(Subscription.objects.get().in_trial)
+
+    def test_trial_fallback_does_not_mark_paid_periods(self):
+        cases = [
+            (40, 20, "mensual"),    # mensual ya renovada: entre inicio y vencimiento hay más de 8 días
+            (0, 30, "mensual"),     # mensual pagada sin prueba (30 días)
+            (0, 7, "trimestral"),   # otro plan: el respaldo solo aplica a "mensual"
+        ]
+        for start, expires, plan in cases:
+            with self.subTest(start=start, expires=expires, plan=plan):
+                status = google_play.parse_subscription(self.replacement_response(start, expires, plan), PRODUCT)
+                self.assertFalse(status.in_trial)
+
+    @mock.patch.object(google_play, "get_subscription")
+    def test_replacement_marks_previous_purchase_as_replaced(self, get_sub):
+        Subscription.objects.create(application=self.app, purchase_token="token-anterior", package_name=PACKAGE,
+                                    product_id=PRODUCT, state="SUBSCRIPTION_STATE_ACTIVE", active=True,
+                                    auto_renewing=True, last_verified_at=timezone.now() - timedelta(days=1))
+        get_sub.return_value = self.replacement_response(start_days_ago=0, expires_in_days=7)
+        self.post(token="token-nuevo")
+        old = Subscription.objects.get(purchase_token="token-anterior")
+        self.assertEqual((old.state, old.active, old.auto_renewing), (Subscription.REPLACED, False, False))
+        self.assertTrue(Subscription.objects.get(purchase_token="token-nuevo").active)
+
     @mock.patch.object(google_play, "get_subscription")
     def test_expired_is_inactive(self, get_sub):
         get_sub.return_value = google_response(state="SUBSCRIPTION_STATE_EXPIRED", days=-1)

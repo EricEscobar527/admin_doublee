@@ -112,4 +112,9 @@ class SubscriptionVerifyAPIView(APIView):
             setattr(subscription, field, value)
         subscription.google_response = raw
         subscription.save()
+        if subscription.linked_purchase_token:
+            # La compra anterior quedó reemplazada por esta: deja de contar como activa.
+            Subscription.objects.filter(token_hash=hash_token(subscription.linked_purchase_token)).exclude(
+                pk=subscription.pk
+            ).update(state=Subscription.REPLACED, active=False, auto_renewing=False)
         return Response(_result(subscription))

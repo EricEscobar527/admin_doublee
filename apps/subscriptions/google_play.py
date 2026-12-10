@@ -1,7 +1,7 @@
 """Cliente mínimo de la Google Play Developer API (androidpublisher v3) con cuenta de servicio."""
 import os
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timedelta
 from functools import lru_cache
 
 from django.conf import settings
@@ -10,6 +10,12 @@ from django.utils.dateparse import parse_datetime
 
 SCOPES = ["https://www.googleapis.com/auth/androidpublisher"]
 ACCESS_STATES = {"SUBSCRIPTION_STATE_ACTIVE", "SUBSCRIPTION_STATE_IN_GRACE_PERIOD"}
+
+# Respaldo para detectar la prueba gratis cuando Google no manda offerPhase.freeTrial. Pasa, por
+# ejemplo, cuando el usuario vuelve a comprar durante la prueba: la compra nueva reemplaza a la
+# anterior (linkedPurchaseToken) y Google reporta el resto de la prueba como "prorationPeriod".
+TRIAL_BASE_PLAN = "mensual"
+TRIAL_MAX_LENGTH = timedelta(days=8)
 
 
 class GooglePlayError(Exception):
@@ -79,6 +85,18 @@ class PurchaseStatus:
     linked_purchase_token: str
 
 
+def _is_trial(items, base_plan_id, start_time, expires_at):
+    if any("freeTrial" in (item.get("offerPhase") or {}) for item in items):
+        return True
+    start = parse_datetime(start_time) if start_time else None
+    return (
+        base_plan_id == TRIAL_BASE_PLAN
+        and start is not None
+        and expires_at is not None
+        and expires_at - start <= TRIAL_MAX_LENGTH
+    )
+
+
 def parse_subscription(data, product_id):
     """Interpreta un SubscriptionPurchaseV2 para el producto pedido."""
     items = [item for item in data.get("lineItems", []) if item.get("productId") == product_id]
@@ -93,13 +111,14 @@ def parse_subscription(data, product_id):
     state = data.get("subscriptionState", "")
     # Cancelada = ya no se renueva, pero el usuario pagó hasta la fecha de vencimiento.
     still_paid = state == "SUBSCRIPTION_STATE_CANCELED" and expires_at is not None and expires_at > timezone.now()
+    base_plan_id = offer.get("basePlanId", "")
 
     return PurchaseStatus(
         state=state,
-        base_plan_id=offer.get("basePlanId", ""),
+        base_plan_id=base_plan_id,
         offer_id=offer.get("offerId", ""),
         active=state in ACCESS_STATES or still_paid,
-        in_trial=any("freeTrial" in (item.get("offerPhase") or {}) for item in items),
+        in_trial=_is_trial(items, base_plan_id, data.get("startTime"), expires_at),
         auto_renewing=any((item.get("autoRenewingPlan") or {}).get("autoRenewEnabled") for item in items),
         acknowledged=data.get("acknowledgementState") == "ACKNOWLEDGEMENT_STATE_ACKNOWLEDGED",
         test_purchase="testPurchase" in data,

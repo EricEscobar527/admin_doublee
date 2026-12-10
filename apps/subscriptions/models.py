@@ -11,8 +11,10 @@ def hash_token(purchase_token):
 class Subscription(models.Model):
     """Una compra de Google Play, identificada por su purchase_token (la app no tiene login)."""
 
-    # state guarda SubscriptionPurchaseV2.subscriptionState, o INVALID si Google rechaza el token.
+    # state guarda SubscriptionPurchaseV2.subscriptionState, INVALID si Google rechaza el token, o
+    # REPLACED si una compra nueva la reemplazó (linkedPurchaseToken).
     INVALID = "INVALID"
+    REPLACED = "REPLACED"
 
     application = models.ForeignKey(
         "applications.Application", on_delete=models.PROTECT, related_name="subscriptions", verbose_name="aplicación"
@@ -72,4 +74,5 @@ class Subscription(models.Model):
             "SUBSCRIPTION_STATE_PENDING": "Pago pendiente",
             "SUBSCRIPTION_STATE_PENDING_PURCHASE_CANCELED": "Compra pendiente cancelada",
             self.INVALID: "Token inválido",
+            self.REPLACED: "Reemplazada por otra compra",
         }.get(self.state, self.state)
