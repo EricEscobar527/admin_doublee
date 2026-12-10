@@ -16,15 +16,21 @@ def subscription_list(request):
     base = Subscription.objects.filter(test_purchase=show_tests)
     subscriptions = base.select_related("application")
     app = request.GET.get("app", "")
-    active = request.GET.get("active", "")
+    status = request.GET.get("estado", "")
     plan = request.GET.get("plan", "")
     renews = request.GET.get("renueva", "")
     # order_by() quita el orden por fecha del modelo; sin eso, distinct() repite cada plan.
     plans = base.exclude(base_plan_id="").order_by().values_list("base_plan_id", flat=True).distinct()
     if app.isdigit():
         subscriptions = subscriptions.filter(application_id=int(app))
-    if active in ("1", "0"):
-        subscriptions = subscriptions.filter(active=active == "1")
+    # Mismos grupos que la etiqueta de la tabla y los recuadros de arriba.
+    status_filters = {
+        "activa": Q(active=True, in_trial=False),
+        "prueba": Q(active=True, in_trial=True),
+        "sin_acceso": Q(active=False),
+    }
+    if status in status_filters:
+        subscriptions = subscriptions.filter(status_filters[status])
     if plan:
         subscriptions = subscriptions.filter(base_plan_id=plan)
     if renews in ("1", "0"):
@@ -45,7 +51,7 @@ def subscription_list(request):
             "page": Paginator(subscriptions, 25).get_page(request.GET.get("page")),
             "stats": stats,
             "app": app,
-            "active": active,
+            "status": status,
             "plan": plan,
             "renews": renews,
             "plans": sorted(plans),

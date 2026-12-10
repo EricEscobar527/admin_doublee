@@ -196,6 +196,22 @@ class PanelTests(TestCase):
         self.assertNotContains(tests, "real-inst")
         self.assertEqual(Subscription.objects.count(), 3)  # siguen guardadas en la base
 
+    def test_filter_by_status(self):
+        app = Application.objects.create(name="ViajeOK", code="viajeok")
+        common = {"application": app, "package_name": PACKAGE, "product_id": PRODUCT, "state": "SUBSCRIPTION_STATE_ACTIVE"}
+        Subscription.objects.create(purchase_token="a", active=True, in_trial=False, install_id="inst-pagando", **common)
+        Subscription.objects.create(purchase_token="b", active=True, in_trial=True, install_id="inst-prueba", **common)
+        Subscription.objects.create(purchase_token="c", active=False, install_id="inst-vencida", **common)
+        get_user_model().objects.create_user("admin", "admin@example.com", "S3gura!pass")
+        self.client.post(reverse("accounts:login"), {"username": "admin", "password": "S3gura!pass"})
+
+        for status, expected in [("activa", "inst-pagando"), ("prueba", "inst-prueba"), ("sin_acceso", "inst-vencida")]:
+            with self.subTest(status=status):
+                response = self.client.get(reverse("subscriptions:list"), {"estado": status})
+                self.assertEqual(response.context["stats"]["total"], 1)
+                self.assertContains(response, expected)
+        self.assertEqual(self.client.get(reverse("subscriptions:list")).context["stats"]["total"], 3)
+
     def test_filter_by_renewal(self):
         app = Application.objects.create(name="ViajeOK", code="viajeok")
         common = {"application": app, "package_name": PACKAGE, "product_id": PRODUCT,
