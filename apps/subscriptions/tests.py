@@ -171,3 +171,27 @@ class PanelTests(TestCase):
         self.assertContains(response, "En prueba")
         self.assertEqual(response.context["stats"]["trial"], 1)
         self.assertContains(self.client.get(reverse("subscriptions:detail", args=[sub.pk])), PRODUCT)
+
+    def test_test_purchases_are_hidden_from_list_and_totals(self):
+        app = Application.objects.create(name="ViajeOK", code="viajeok")
+        common = {"application": app, "package_name": PACKAGE, "product_id": PRODUCT,
+                  "state": "SUBSCRIPTION_STATE_ACTIVE", "active": True}
+        Subscription.objects.create(purchase_token="real-1", in_trial=True, install_id="real-inst", base_plan_id="mensual", **common)
+        Subscription.objects.create(purchase_token="real-2", in_trial=False, base_plan_id="mensual", **common)
+        Subscription.objects.create(purchase_token="test-1", in_trial=True, test_purchase=True,
+                                    install_id="test-inst", base_plan_id="anual", **common)
+        get_user_model().objects.create_user("admin", "admin@example.com", "S3gura!pass")
+        self.client.post(reverse("accounts:login"), {"username": "admin", "password": "S3gura!pass"})
+
+        response = self.client.get(reverse("subscriptions:list"))
+        self.assertEqual(response.context["stats"], {"total": 2, "with_access": 2, "trial": 1, "paying": 1})
+        self.assertContains(response, "real-inst")
+        self.assertNotContains(response, "test-inst")
+        self.assertEqual(response.context["plans"], ["mensual"])  # el plan de la prueba no aparece en el filtro
+        self.assertContains(response, "No se muestran 1 compra de prueba")
+
+        tests = self.client.get(reverse("subscriptions:list"), {"pruebas": "1"})
+        self.assertEqual(tests.context["stats"]["total"], 1)
+        self.assertContains(tests, "test-inst")
+        self.assertNotContains(tests, "real-inst")
+        self.assertEqual(Subscription.objects.count(), 3)  # siguen guardadas en la base

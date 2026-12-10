@@ -10,11 +10,16 @@ from .models import Subscription
 
 @admin_required
 def subscription_list(request):
-    subscriptions = Subscription.objects.select_related("application")
+    # Las compras de prueba (cuentas de "Prueba de licencias") se guardan, pero no se mezclan con las
+    # reales: no se listan ni cuentan en los totales salvo que se pidan con ?pruebas=1.
+    show_tests = request.GET.get("pruebas") == "1"
+    base = Subscription.objects.filter(test_purchase=show_tests)
+    subscriptions = base.select_related("application")
     app = request.GET.get("app", "")
     active = request.GET.get("active", "")
     plan = request.GET.get("plan", "")
-    plans = Subscription.objects.exclude(base_plan_id="").values_list("base_plan_id", flat=True).distinct()
+    # order_by() quita el orden por fecha del modelo; sin eso, distinct() repite cada plan.
+    plans = base.exclude(base_plan_id="").order_by().values_list("base_plan_id", flat=True).distinct()
     if app.isdigit():
         subscriptions = subscriptions.filter(application_id=int(app))
     if active in ("1", "0"):
@@ -26,7 +31,7 @@ def subscription_list(request):
         total=Count("id"),
         with_access=Count("id", filter=Q(active=True)),
         trial=Count("id", filter=Q(active=True, in_trial=True)),
-        paying=Count("id", filter=Q(active=True, in_trial=False, test_purchase=False)),
+        paying=Count("id", filter=Q(active=True, in_trial=False)),
     )
     filters = request.GET.copy()
     filters.pop("page", None)
@@ -40,6 +45,8 @@ def subscription_list(request):
             "active": active,
             "plan": plan,
             "plans": sorted(plans),
+            "show_tests": show_tests,
+            "test_count": Subscription.objects.filter(test_purchase=True).count(),
             "applications": Application.objects.order_by("name"),
             "querystring": filters.urlencode(),
             "active_menu": "subscriptions",
