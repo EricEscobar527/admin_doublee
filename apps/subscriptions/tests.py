@@ -195,3 +195,20 @@ class PanelTests(TestCase):
         self.assertContains(tests, "test-inst")
         self.assertNotContains(tests, "real-inst")
         self.assertEqual(Subscription.objects.count(), 3)  # siguen guardadas en la base
+
+    def test_filter_by_renewal(self):
+        app = Application.objects.create(name="ViajeOK", code="viajeok")
+        common = {"application": app, "package_name": PACKAGE, "product_id": PRODUCT,
+                  "state": "SUBSCRIPTION_STATE_ACTIVE", "active": True}
+        Subscription.objects.create(purchase_token="renueva", auto_renewing=True, install_id="inst-renueva", **common)
+        Subscription.objects.create(purchase_token="cancelada", auto_renewing=False, install_id="inst-cancelada", **common)
+        get_user_model().objects.create_user("admin", "admin@example.com", "S3gura!pass")
+        self.client.post(reverse("accounts:login"), {"username": "admin", "password": "S3gura!pass"})
+
+        renews = self.client.get(reverse("subscriptions:list"), {"renueva": "1"})
+        self.assertContains(renews, "inst-renueva")
+        self.assertNotContains(renews, "inst-cancelada")
+        canceled = self.client.get(reverse("subscriptions:list"), {"renueva": "0"})
+        self.assertContains(canceled, "inst-cancelada")
+        self.assertNotContains(canceled, "inst-renueva")
+        self.assertEqual(canceled.context["stats"]["total"], 1)
